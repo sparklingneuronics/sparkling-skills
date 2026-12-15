@@ -15,9 +15,9 @@ silently breaks. This fails loudly instead — deterministically, offline (help
 is local; no auth/network), no LLM.
 
 Usage:
-    python3 evals/lint_agy_commands.py              # lint the sibling skill
-    python3 evals/lint_agy_commands.py --skill DIR
-    python3 evals/lint_agy_commands.py --verbose
+    python3 evals/dispatch/agy/lint_agy_commands.py              # lint the sibling skill
+    python3 evals/dispatch/agy/lint_agy_commands.py --skill DIR
+    python3 evals/dispatch/agy/lint_agy_commands.py --verbose
 
 Exit codes:
     0  all documented commands are valid against the installed CLI
@@ -204,8 +204,8 @@ def lint_file(path: Path, cache: dict, verbose: bool) -> list[str]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     here = Path(__file__).resolve().parent
-    ap.add_argument("--skill", type=Path, default=here.parent,
-                    help="skill directory (default: the parent of this evals/ dir)")
+    ap.add_argument("--skill", type=Path, default=here.parents[2] / "plugins" / "dispatch" / "skills" / "agy",
+                    help="skill directory (default: plugins/dispatch/skills/agy)")
     ap.add_argument("--verbose", action="store_true",
                     help="print every command checked, not just failures")
     args = ap.parse_args()

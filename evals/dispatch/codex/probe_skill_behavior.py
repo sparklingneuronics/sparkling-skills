@@ -18,10 +18,10 @@ codex/agy boundary — none of which have a deterministic command shape that
 eval 1 could lint.
 
 Usage:
-    python3 evals/probe_skill_behavior.py                 # all scenarios
-    python3 evals/probe_skill_behavior.py -k resume       # only matching names
-    python3 evals/probe_skill_behavior.py --keep          # keep scratch dirs
-    python3 evals/probe_skill_behavior.py --workers 1     # serial (easier to debug)
+    python3 evals/dispatch/codex/probe_skill_behavior.py                 # all scenarios
+    python3 evals/dispatch/codex/probe_skill_behavior.py -k resume       # only matching names
+    python3 evals/dispatch/codex/probe_skill_behavior.py --keep          # keep scratch dirs
+    python3 evals/dispatch/codex/probe_skill_behavior.py --workers 1     # serial (easier to debug)
 
 Exit codes:
     0  every assertion held
@@ -46,7 +46,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SKILL_MD = HERE.parent / "SKILL.md"
+SKILL_MD = HERE.parents[2] / "plugins" / "dispatch" / "skills" / "codex" / "SKILL.md"
 FAKE = HERE / "fake_codex.py"
 
 # fake_codex hands out deterministic ids; the first call of a scenario is this.

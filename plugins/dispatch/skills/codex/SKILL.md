@@ -187,9 +187,9 @@ codex exec --skip-git-repo-check resume <UUID> -o <ansfile> "<edit instruction>.
 Save edits to a new filename (`-v2`) rather than overwriting unless the user asks to replace. (If more than one tool has produced images and it's unclear which the user means, have them name codex.)
 
 ### Notes
-- **Default to the built-in path** (no API key). Codex's own imagegen skill decides built-in vs. its CLI fallback — you don't manage that. The built-in model is `gpt-image-2`, and an `OPENAI_API_KEY` is **not** required (a key only switches large batches to API-rate billing). **Transparent backgrounds work** — since codex 0.158 the built-in image tool takes an explicit transparent-background option, so just ask for "a transparent background" in the prompt.
+- **Default to the built-in path** (no API key). Codex's own imagegen skill decides built-in vs. its CLI fallback — you don't manage that. The built-in model is `gpt-image-2`, and no API key is needed — the user's codex sign-in covers it. **Transparent backgrounds work** — since codex 0.158 the built-in image tool takes an explicit transparent-background option, so just ask for "a transparent background" in the prompt.
 - It's `codex exec` like everything else — output-handling and "treat it as a peer" rules still apply, and the image thread counts as a topic in your registry.
-- **Verified end-to-end** on 0.165.0: a plain `codex exec --sandbox workspace-write` request for an icon "on a fully transparent background", with no `OPENAI_API_KEY` set, wrote the PNG into the working directory **and** kept a copy at `$CODEX_HOME/generated_images/<session-uuid>/exec-<id>.png`. The file came back `8-bit/color RGBA` with fully transparent corners (on 0.153.4, images came back RGB with no alpha). Expect it to take ~1 minute; that's normal, not a hang.
+- **Verified end-to-end** on 0.165.0: a plain `codex exec --sandbox workspace-write` request for an icon "on a fully transparent background", with no API key configured, wrote the PNG into the working directory **and** kept a copy at `$CODEX_HOME/generated_images/<session-uuid>/exec-<id>.png`. The file came back `8-bit/color RGBA` with fully transparent corners (on 0.153.4, images came back RGB with no alpha). Expect it to take ~1 minute; that's normal, not a hang.
 
 ## Output handling
 
@@ -231,7 +231,7 @@ Frame as a discussion, not a correction. Either AI could be wrong. Let the user 
 - ❌ Don't reprint codex's full answer — it's already shown in the command output; synthesize, don't echo.
 - ❌ Don't pass `--sandbox danger-full-access` or `--dangerously-bypass-approvals-and-sandbox` without explicit user consent on this specific call.
 - ❌ Don't pass `-s/--sandbox` on `resume` — there's no such flag; the sandbox is inherited. (Model and effort *can* be overridden on resume, but only do so if the user asks.)
-- ❌ Don't write or read API keys — codex uses OAuth via `codex login`.
+- ❌ Don't read, print, or pass credentials — no API keys, tokens, or codex's stored sign-in files. codex signs itself in; if it can't, the user runs `codex login`.
 - ❌ Don't loop calls to "fix" empty/failed output. One retry max, then stop and ask.
 - ❌ Don't omit `--skip-git-repo-check` on `exec`/`resume` (it's safe and avoids a class of false-fail) — but don't pass it to `codex review`, which rejects it.
 
