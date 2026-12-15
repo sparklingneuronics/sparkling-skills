@@ -163,7 +163,7 @@ agy routes to Google / Anthropic / open-weights models with their own cutoffs an
 - ❌ Don't route topic resume by `-c` / `--continue` — resume by the stored `--conversation <uuid>`.
 - ❌ Don't pass a `--model` string that isn't in `agy models` — it's silently ignored and you get the default.
 - ❌ Don't tell the user agy can't make images — it generates them natively (`generate_image`, on the subscription). (A *bare* "create an image" still needs a tool named.)
-- ❌ Don't write or read API keys — agy uses a Google account.
+- ❌ Don't read, print, or pass credentials — no API keys, tokens, or agy's stored sign-in files. agy signs itself in with the user's Google account. The only file under `~/.gemini/` the skill reads is `cache/last_conversations.json` (conversation ids).
 - ❌ Don't loop calls to "fix" empty/failed output. One retry max, then stop and ask.
 
 ## Reference

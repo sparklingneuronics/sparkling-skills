@@ -13,9 +13,9 @@ instead — deterministically, offline (help is local; no OAuth, no network),
 and with no LLM in the loop.
 
 Usage:
-    python evals/lint_codex_commands.py              # lint the sibling skill
-    python evals/lint_codex_commands.py --skill DIR  # lint a specific skill dir
-    python evals/lint_codex_commands.py --verbose     # show every command checked
+    python3 evals/dispatch/codex/lint_codex_commands.py              # lint the sibling skill
+    python3 evals/dispatch/codex/lint_codex_commands.py --skill DIR  # lint a specific skill dir
+    python3 evals/dispatch/codex/lint_codex_commands.py --verbose     # show every command checked
 
 Exit codes:
     0  all documented commands are valid against the installed CLI
@@ -215,8 +215,8 @@ def lint_file(path: Path, cache: dict, verbose: bool) -> list[str]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     here = Path(__file__).resolve().parent
-    ap.add_argument("--skill", type=Path, default=here.parent,
-                    help="skill directory (default: the parent of this evals/ dir)")
+    ap.add_argument("--skill", type=Path, default=here.parents[2] / "plugins" / "dispatch" / "skills" / "codex",
+                    help="skill directory (default: plugins/dispatch/skills/codex)")
     ap.add_argument("--verbose", action="store_true",
                     help="print every command checked, not just failures")
     args = ap.parse_args()

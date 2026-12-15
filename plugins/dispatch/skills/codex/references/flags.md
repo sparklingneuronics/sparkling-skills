@@ -26,7 +26,6 @@ Captured against `codex --version` = **codex-cli 0.165.0** (binary at `/opt/home
 | OSS provider | `--oss --local-provider {lmstudio\|ollama}` | Local model dispatch |
 | Web search | `-c web_search="live"` (top-level config key) | The mode control. Modes: `disabled` · `cached` · `indexed` · `live`. Search is **on by default**. `--search` is a **top-level flag** (not on `exec`). `--enable web_search` still works but is **deprecated** — it warns "web search is enabled by default" |
 | Feature toggle | `--enable <FEATURE>` / `--disable <FEATURE>` | Repeatable. Equivalent to `-c features.<name>=true\|false`. Inspect names with `codex features list` |
-| Remote app server | `--remote <ADDR>` / `--remote-auth-token-env <ENV_VAR>` | Drive a remote app-server (`ws://`, `wss://`, `unix://`). Top-level, `agents`, `queue` |
 | Skip background server | `--no-daemon` | Top-level (interactive) only. Runs without the shared background server |
 | Cyber access program | `--cyber-access-program {standard\|daybreak_blue\|daybreak_red}` | Experimental, OpenAI provider only. Requests a cyber-security access program ("Daybreak") for one turn; omit it to use server defaults. On `exec`, `exec resume`, `exec fork` (needs a prompt); listed on `exec review` but not supported there. The model catalog shows only `standard` for this account |
 | JSON event stream | `--json` | JSONL events to stdout |
@@ -76,7 +75,7 @@ Levels are **per-model** — there is no single valid set. This table is a full 
 | `gpt-5.6-terra` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | `gpt-5.6-luna` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 
-Regenerate with `python3 evals/probe_codex_capabilities.py --matrix --markdown`; it sweeps the
+Regenerate with `python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix --markdown`; it sweeps the
 `visibility: list` models from `codex debug models`.
 
 **Cross-check it against `codex debug models` first — that's free and authoritative.** It renders
@@ -135,7 +134,7 @@ Probed live on 0.153.4, because the flag names undersell what actually happens:
 | `codex doctor` | Diagnose local install, config, auth, and runtime health (useful for pre-flight / debugging auth) |
 | `codex archive` / `unarchive` / `delete` | Manage saved sessions by id or thread name |
 | `codex migrate-rollouts` | Inspect (or `--apply`) migration of legacy sessions to paginated thread history |
-| `codex login` / `codex logout` | OAuth credential management |
+| `codex login` / `codex logout` | Sign in / out. The user runs these, never Claude |
 | `codex mcp` | Manage external MCP servers for codex |
 | `codex sandbox` | Run arbitrary commands inside codex's sandbox (debug aid) |
 | `codex apply` | Apply codex's last diff as `git apply` |

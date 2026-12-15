@@ -3,6 +3,11 @@
 How this skill is tested, how to run the tests, and what to do when you update
 the skill. Read this before changing `SKILL.md` or `references/flags.md`.
 
+The skill itself is in `plugins/dispatch/skills/codex/`. These evals live outside the
+plugin folder on purpose: the Claude plugin directory refuses `.py` files from
+unverified organizations, so nothing here may move back under `plugins/`. Run the
+commands below from the repository root.
+
 These files are **developer/CI tooling**. They are not loaded into Claude's
 context at runtime and don't ship as part of the skill's behavior — they only
 exist to keep the skill honest across edits and codex-CLI upgrades.
@@ -57,9 +62,9 @@ subcommand path and flags, and checks them against the installed CLI's own
 ### Run it
 
 ```bash
-python3 evals/lint_codex_commands.py            # pass/fail summary
-python3 evals/lint_codex_commands.py --verbose  # show every command checked
-python3 evals/lint_codex_commands.py --skill /path/to/skill   # lint another copy
+python3 evals/dispatch/codex/lint_codex_commands.py            # pass/fail summary
+python3 evals/dispatch/codex/lint_codex_commands.py --verbose  # show every command checked
+python3 evals/dispatch/codex/lint_codex_commands.py --skill /path/to/skill   # lint another copy
 ```
 
 Exit codes: `0` clean · `1` drift found · `2` couldn't validate (`codex` not on
@@ -138,7 +143,7 @@ proposes improvements. From the skill-creator skill directory:
 
 ```bash
 python -m scripts.run_loop \
-  --eval-set  /abs/path/to/skills/codex/evals/trigger_cases.json \
+  --eval-set  /abs/path/to/evals/dispatch/codex/trigger_cases.json \
   --skill-path /abs/path/to/skills/codex \
   --model <the-claude-model-id-powering-your-session> \
   --max-iterations 5 --verbose
@@ -165,9 +170,9 @@ and does it work *here*?" — the gap that produced every runtime failure this
 skill has shipped.
 
 ```bash
-python3 evals/probe_codex_capabilities.py                     # tier 1 only (free, ~2s)
-python3 evals/probe_codex_capabilities.py --matrix            # + paid sweep
-python3 evals/probe_codex_capabilities.py --matrix --markdown # emit the flags.md table
+python3 evals/dispatch/codex/probe_codex_capabilities.py                     # tier 1 only (free, ~2s)
+python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix            # + paid sweep
+python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix --markdown # emit the flags.md table
 ```
 
 **Tier 1 — invariants (free).** Everything here resolves at argument-parse or
@@ -206,10 +211,10 @@ it's the "fake `codex` that logs argv" tier this README used to describe as a
 to-do.
 
 ```bash
-python3 evals/probe_skill_behavior.py               # all scenarios
-python3 evals/probe_skill_behavior.py -k resume     # just the matching ones
-python3 evals/probe_skill_behavior.py --keep        # keep scratch dirs to inspect
-python3 evals/probe_skill_behavior.py --workers 1   # serial, easier to debug
+python3 evals/dispatch/codex/probe_skill_behavior.py               # all scenarios
+python3 evals/dispatch/codex/probe_skill_behavior.py -k resume     # just the matching ones
+python3 evals/dispatch/codex/probe_skill_behavior.py --keep        # keep scratch dirs to inspect
+python3 evals/dispatch/codex/probe_skill_behavior.py --workers 1   # serial, easier to debug
 ```
 
 `fake_codex.py` goes on `PATH` as `codex`. It records every invocation as JSON
@@ -281,7 +286,7 @@ codex, which is the benchmark this eval suite exists to avoid.
 ## When you update the skill — the checklist
 
 1. **Make your edits** to `SKILL.md` / `references/flags.md`.
-2. **Run the lint** — `python3 evals/lint_codex_commands.py`. Green before commit.
+2. **Run the lint** — `python3 evals/dispatch/codex/lint_codex_commands.py`. Green before commit.
    Run **eval 3 tier 1** too (`probe_codex_capabilities.py`) — same cost, catches
    a different class.
 3. **If you bumped the supported codex version** (or either check flags drift):

@@ -15,6 +15,21 @@ Each released dispatch entry lists the CLI versions the skills were verified aga
 
 ## dispatch
 
+## [1.4.1] - 2026-12-15
+
+Skill docs still verified against codex-cli 0.165.0 and agy 1.0.10. The lints and the codex
+capability probe also pass against codex-cli 0.173.0 and agy 1.5.23, but neither CLI's full
+surface has been re-verified at those versions.
+
+### Changed
+- The evals moved out of the plugin to `evals/dispatch/codex/` and `evals/dispatch/agy/`. The
+  Claude plugin directory refuses `.py` files from unverified organizations, and this blocked
+  1.4.0. Installed plugins now contain only Markdown and JSON.
+- The skill docs no longer name credential env vars or files (`OPENAI_API_KEY`,
+  `oauth_creds.json`) and no longer list codex's `--remote-auth-token-env` flag, which the skill
+  never uses. The directory refused 1.4.0 with "May use a credential from the user's machine".
+  Both skills now say plainly that they never read, print, or pass credentials.
+
 ## [1.4.0] - 2026-10-29
 
 Verified against codex-cli 0.165.0 and agy 1.0.10.

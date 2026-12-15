@@ -17,9 +17,12 @@ is a purpose-grouped set of skills under `plugins/<name>/`. The plugins are:
 - `.claude-plugin/marketplace.json` — the marketplace catalog (lists each plugin).
 - `plugins/<name>/.claude-plugin/plugin.json` — that plugin's manifest (metadata; skills
   auto-load from its `skills/`).
-- `plugins/dispatch/skills/codex/`, `plugins/dispatch/skills/agy/` — each has `SKILL.md`,
-  `references/flags.md`, and `evals/`. Their `/`-commands live in `plugins/dispatch/commands/`.
+- `plugins/dispatch/skills/codex/`, `plugins/dispatch/skills/agy/` — each has `SKILL.md` and
+  `references/flags.md`. Their `/`-commands live in `plugins/dispatch/commands/`.
 - `plugins/collaboration/skills/agent-handover/` — canonical portable skill, references and manual behavioral acceptance cases. See `plugins/collaboration/README.md`.
+- `evals/dispatch/codex/`, `evals/dispatch/agy/` — the dispatch skills' evals (lints, probes,
+  trigger cases). **Keep `.py` and other non-doc files out of `plugins/`**: the Claude plugin
+  directory accepts only Markdown, text, JSON, YAML and images there from unverified orgs.
 - `docs/PUBLISHING.md` — how to publish/update the marketplace. **Read before releasing.**
 - `CHANGELOG.md` — version history by plugin; record CLI versions actually verified when applicable.
 - `docs/research/` — full background research on Claude Code plugin/marketplace mechanics.
@@ -29,14 +32,14 @@ is a purpose-grouped set of skills under `plugins/<name>/`. The plugins are:
   skill — keep it pure markdown (Claude builds commands per-platform). Use **Python 3 stdlib**
   for dev tooling (e.g. the eval lints).
 - **Run the eval lints before committing skill changes** — all must print "all N … valid/hold":
-  - `python3 plugins/dispatch/skills/codex/evals/lint_codex_commands.py`
-  - `python3 plugins/dispatch/skills/agy/evals/lint_agy_commands.py`
-  - `python3 plugins/dispatch/skills/codex/evals/probe_codex_capabilities.py` — free
+  - `python3 evals/dispatch/codex/lint_codex_commands.py`
+  - `python3 evals/dispatch/agy/lint_agy_commands.py`
+  - `python3 evals/dispatch/codex/probe_codex_capabilities.py` — free
     tier; catches *semantic* drift the lints can't see (flags that exist but can't be
     combined, value sets that gained a variant).
 - **For collaboration changes**, run the marketplace/plugin validation and exercise the relevant cases in `plugins/collaboration/skills/agent-handover/evals/README.md`. Do not claim host compatibility based on static review alone. Keep the skill vendor-neutral; no automatic external CLI execution.
 - **Two heavier codex evals are opt-in**, not pre-commit — see
-  `plugins/dispatch/skills/codex/evals/README.md`: `probe_codex_capabilities.py
+  `evals/dispatch/codex/README.md`: `probe_codex_capabilities.py
   --matrix` (paid; regenerates the model×effort table in `flags.md`) and
   `probe_skill_behavior.py` (runs the skill against a fake `codex` and asserts on the
   argv it builds — no codex usage; run it whenever routing or sandbox rules change).
@@ -56,13 +59,13 @@ is a purpose-grouped set of skills under `plugins/<name>/`. The plugins are:
 
 ## Verified against
 codex-cli **0.165.0**, agy (Antigravity) **1.0.10**. Re-verify and re-stamp `references/flags.md`
-when bumping support (see each skill's `evals/README.md` checklist). agy is v1.0.x and moves
+when bumping support (see the checklist in `evals/dispatch/<skill>/README.md`). agy is v1.0.x and moves
 fast — expect flag churn.
 
 > agy has since moved to **1.1.27** (a minor bump) and its lint is still green, but the skill's
 > full CLI surface hasn't been re-verified against it — the stamp stays at 1.0.10 until it has.
-> Evals 3 and 4 are codex-only so far and would port to agy cheaply; see that skill's
-> `evals/README.md`.
+> Evals 3 and 4 are codex-only so far and would port to agy cheaply; see
+> `evals/dispatch/agy/README.md`.
 
 ## Claude Code plugin/marketplace docs
 - Plugins — https://code.claude.com/docs/en/plugins

@@ -67,8 +67,8 @@ GPT-OSS 120B (Medium)
 
 - **Cold start ~2–3 min** on the first call (language-server spin-up + auth). Use a generous timeout; `--print-timeout` defaults to 5m.
 - **Non-TTY stdout drop** ([antigravity-cli#76](https://github.com/google-antigravity/antigravity-cli/issues/76)): on some builds (v1.0.0 / Windows), `agy -p` can exit 0 with **empty** piped stdout. Not reproduced on macOS 1.0.10, but guard for it: empty output + exit 0 → retry once.
-- **Shared `~/.gemini/` lineage** — agy reuses gemini-cli's config/auth dir (`oauth_creds.json`, `settings.json`, plugins). Per-model settings live in `~/.gemini/antigravity-cli/settings.json` and interactive use can mutate them under a script.
-- **Images**: agy generates images **natively** via a built-in `generate_image` tool (Antigravity's Nano Banana Pro model), on the Google subscription — no API key or extension. Just ask in a `-p` call ("generate … and save to `<path>`"); it honors the path. (The `nanobanana` gemini-cli extension on disk is unregistered and unnecessary — an API-key path you don't need.)
+- **Shared `~/.gemini/` lineage** — agy reuses gemini-cli's `~/.gemini/` config dir. Per-model settings live in `~/.gemini/antigravity-cli/settings.json` and interactive use can mutate them under a script.
+- **Images**: agy generates images **natively** via a built-in `generate_image` tool (Antigravity's Nano Banana Pro model), on the Google subscription — no API key or extension. Just ask in a `-p` call ("generate … and save to `<path>`"); it honors the path. (The `nanobanana` gemini-cli extension is unrelated and not needed.)
 - **Auth** = free Google account OAuth ("oauth-personal"); the sanctioned successor to gemini-cli's deprecated individual tier. No API key. `/logout` (interactive) signs out.
 - **Per-model quotas** exist (premium Gemini-Pro / Claude buckets) and aren't publicly numbered — they can exhaust; fall back to a lighter model.
 

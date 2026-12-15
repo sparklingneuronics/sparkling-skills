@@ -25,11 +25,11 @@ This probe covers that gap in two tiers:
       different reasons depending on the model.
 
 Usage:
-    python3 evals/probe_codex_capabilities.py                # tier 1 only (free)
-    python3 evals/probe_codex_capabilities.py --matrix       # + tier 2 (paid)
-    python3 evals/probe_codex_capabilities.py --matrix --markdown
+    python3 evals/dispatch/codex/probe_codex_capabilities.py                # tier 1 only (free)
+    python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix       # + tier 2 (paid)
+    python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix --markdown
                                                             # print the flags.md table
-    python3 evals/probe_codex_capabilities.py --matrix --json OUT.json
+    python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix --json OUT.json
 
 Exit codes:
     0  every invariant held

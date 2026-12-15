@@ -3,6 +3,11 @@
 How this skill is tested, how to run the tests, and what to do when you update
 the skill. Read this before changing `SKILL.md` or `references/flags.md`.
 
+The skill itself is in `plugins/dispatch/skills/agy/`. These evals live outside the
+plugin folder on purpose: the Claude plugin directory refuses `.py` files from
+unverified organizations, so nothing here may move back under `plugins/`. Run the
+commands below from the repository root.
+
 These files are **developer/CI tooling** — not loaded into Claude's context at
 runtime. They keep the skill honest across edits and agy upgrades. The sibling
 `codex` skill has the same setup; this is its mirror, adapted to the
@@ -44,8 +49,8 @@ it now handles **three** layouts: clap (codex), yargs (gemini), and **Go-flag**
 ### Run it
 
 ```bash
-python3 evals/lint_agy_commands.py            # pass/fail summary
-python3 evals/lint_agy_commands.py --verbose  # show every command checked
+python3 evals/dispatch/agy/lint_agy_commands.py            # pass/fail summary
+python3 evals/dispatch/agy/lint_agy_commands.py --verbose  # show every command checked
 ```
 
 Exit codes: `0` clean · `1` drift · `2` couldn't validate (`agy` not on PATH).
@@ -88,7 +93,7 @@ Run it via skill-creator's description optimizer (same as codex/gemini):
 
 ```bash
 python -m scripts.run_loop \
-  --eval-set  /abs/path/to/skills/agy/evals/trigger_cases.json \
+  --eval-set  /abs/path/to/evals/dispatch/agy/trigger_cases.json \
   --skill-path /abs/path/to/skills/agy \
   --model <the-claude-model-id-powering-your-session> \
   --max-iterations 5 --verbose
@@ -102,7 +107,7 @@ one on the held-out set.
 ## When you update the skill — the checklist
 
 1. **Make your edits** to `SKILL.md` / `references/flags.md`.
-2. **Run the lint** — `python3 evals/lint_agy_commands.py`. Green before commit.
+2. **Run the lint** — `python3 evals/dispatch/agy/lint_agy_commands.py`. Green before commit.
 3. **If you bumped the supported agy version** (or the lint flags drift):
    re-capture and update `references/flags.md` —
    ```bash
