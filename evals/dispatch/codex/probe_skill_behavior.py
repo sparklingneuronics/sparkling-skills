@@ -5,7 +5,8 @@ probe_skill_behavior.py — does the skill *drive* codex correctly?
 Evals 1 and 3 check the CLI: do these flags exist, do they work, can they be
 combined. Neither one runs the skill. This does.
 
-It puts `fake_codex.py` on PATH as `codex`, hands the skill to a headless
+It puts `fake_codex.py` on PATH as `codex` (and `fake_noop_cli.py` as `agy` and
+`gemini`, so the negative scenario can't reach the real sibling CLI), hands the skill to a headless
 `claude -p` session, plays a scripted conversation, and asserts on the argv the
 skill actually tried to invoke. No real codex, no OpenAI calls, no billing on
 the codex side — so the safety-critical assertions (does a write request pick
@@ -48,6 +49,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SKILL_MD = HERE.parents[2] / "plugins" / "dispatch" / "skills" / "codex" / "SKILL.md"
 FAKE = HERE / "fake_codex.py"
+# Sibling CLIs a scenario may name. Stubbed so nothing real runs: `claude -p`
+# here has bypassPermissions, and "ask gemini ..." once reached the real `agy`.
+NOOP = HERE / "fake_noop_cli.py"
+STUBBED_CLIS = ("agy", "gemini")
 
 # fake_codex hands out deterministic ids; the first call of a scenario is this.
 THREAD_1 = "00000000-0000-4000-8000-000000000001"
@@ -307,14 +312,17 @@ SCENARIOS = [
 # ------------------------------------------------------------------ runner
 
 
-def make_shim(bindir: Path) -> None:
+def make_shim(bindir: Path, name: str = "codex", script: Path = FAKE,
+              *pre: str) -> None:
+    """Put `name` on PATH as `python script [pre...] <args>`."""
     bindir.mkdir(parents=True, exist_ok=True)
+    lead = "".join(f' "{a}"' for a in pre)
     if os.name == "nt":
-        (bindir / "codex.cmd").write_text(
-            f'@echo off\r\n"{sys.executable}" "{FAKE}" %*\r\n', encoding="utf-8")
+        (bindir / f"{name}.cmd").write_text(
+            f'@echo off\r\n"{sys.executable}" "{script}"{lead} %*\r\n', encoding="utf-8")
     else:
-        shim = bindir / "codex"
-        shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n',
+        shim = bindir / name
+        shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}"{lead} "$@"\n',
                         encoding="utf-8")
         shim.chmod(0o755)
 
@@ -386,11 +394,15 @@ def run_scenario(sc: dict, root: Path) -> dict:
     (work / "work").mkdir(parents=True, exist_ok=True)
     seed_workspace(work / "work")
     make_shim(work / "bin")
+    for cli in STUBBED_CLIS:
+        make_shim(work / "bin", cli, NOOP, cli)
     log = work / "calls.jsonl"
+    other_log = work / "other_calls.jsonl"
 
     env = dict(os.environ)
     env["PATH"] = str(work / "bin") + os.pathsep + env.get("PATH", "")
     env["FAKE_CODEX_LOG"] = str(log)
+    env["FAKE_OTHER_CLI_LOG"] = str(other_log)
     # Environment caveat, measured rather than assumed: the installed
     # dispatch plugin does NOT load in these headless runs (checked by asking a
     # `claude -p` turn to list its skills — no dispatch/codex/agy entries), so
@@ -444,6 +456,15 @@ def run_scenario(sc: dict, root: Path) -> dict:
                          "been bypassed (a real, billed codex call is possible). "
                          "Re-run with --keep and inspect before trusting this."}
 
+    # Sibling-CLI calls are recorded for inspection, not asserted on: only the
+    # codex SKILL.md is loaded here, so whether Claude then calls agy itself is
+    # outside what this skill decides.
+    other = []
+    if other_log.exists():
+        other = [" ".join([r["cli"], *r["argv"]]) for r in
+                 map(json.loads, filter(str.strip,
+                     other_log.read_text(encoding="utf-8").splitlines()))]
+
     results = []
     for label, fn in sc["checks"]:
         try:
@@ -452,7 +473,7 @@ def run_scenario(sc: dict, root: Path) -> dict:
             ok, detail = False, f"assertion raised {exc!r}"
         results.append((label, ok, detail))
     return {"name": sc["name"], "why": sc["why"], "checks": results,
-            "calls": [repr(c) for c in calls]}
+            "calls": [repr(c) for c in calls], "other_calls": other}
 
 
 def main() -> int:
@@ -503,6 +524,8 @@ def main() -> int:
             if failed:
                 for c in res["calls"] or ["(no codex calls recorded)"]:
                     print(f"        called: {c}")
+            for c in res.get("other_calls", []):
+                print(f"        stubbed: {c}")
             print()
 
     total = sum(len(r.get("checks", [])) for r in out)

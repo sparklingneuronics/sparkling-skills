@@ -11,7 +11,7 @@
     {
       "name": "dispatch",
       "source": "./plugins/dispatch",
-      "description": "Delegate a task to an external AI CLI — OpenAI Codex (/codex) or Google Antigravity (/agy, multi-model: Gemini/Claude/GPT-OSS): second opinions, parallel checks, side tasks, images.",
+      "description": "Delegate a task to an external AI CLI — OpenAI Codex (/codex) or Google Antigravity (/agy, multi-model: Gemini and Claude): second opinions, parallel checks, side tasks, images.",
       "homepage": "https://github.com/sparklingneuronics/sparkling-skills",
       "category": "development"
     },

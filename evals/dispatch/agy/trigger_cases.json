@@ -9,7 +9,7 @@
   {"query": "validate with gemini that my approach to the data migration is sound", "should_trigger": true},
   {"query": "use agy to research the current best practices for API rate-limiting, with sources", "should_trigger": true},
   {"query": "see what gemini thinks of this resignation email before I send it", "should_trigger": true},
-  {"query": "have agy run gpt-oss over this concurrency model and tell me if it's safe", "should_trigger": true},
+  {"query": "have agy run claude sonnet over this concurrency model and tell me if it's safe", "should_trigger": true},
   {"query": "use agy to create an image to illustrate our architecture discussion", "should_trigger": true},
 
   {"query": "ask codex to review this function for bugs", "should_trigger": false},

@@ -19,18 +19,17 @@ Antigravity CLI's reality.
 
 The standard skill-creator loop runs a skill for real and grades the artifact.
 That fits poorly here: the "artifact" is a call to the live `agy` CLI —
-**account-gated, networked, metered, non-deterministic, and slow (cold start
-2–3 min)** — and you'd be grading *agy's* answer, not the skill's. The skill's
+**account-gated, networked, metered, and non-deterministic** — and you'd be grading *agy's* answer, not the skill's. The skill's
 job ends when it (a) fires on the right request and (b) builds a correct,
 correctly-flagged command. So we test those, cheaply and deterministically:
 
 | # | Eval | What it guards | Cost | Needs |
 |---|------|----------------|------|-------|
-| 1 | **Command-parse lint** (`lint_agy_commands.py`) | CLI drift — a documented command using a flag/subcommand the installed CLI no longer accepts | ~1s, offline | `agy` on PATH |
+| 1 | **Command-parse lint** (`lint_agy_commands.py`) | CLI drift — a documented command using a flag/subcommand the installed CLI no longer accepts, or a model id `agy models` no longer lists | a few seconds | `agy` on PATH, network (for `agy models`) |
 | 2 | **Trigger cases** (`trigger_cases.json`) | Mis-firing — triggering on near-misses (codex, bare image, "Gemini the zodiac sign", "anti-gravity" the physics) or failing to fire when agy/antigravity/gemini is named | LLM loop | skill-creator + `claude` CLI |
 
-Run eval 1 on every change — agy is **v1.0.x and moves fast** (near-daily
-releases), so flag/subcommand drift is the most likely breakage.
+Run eval 1 on every change — agy **moves fast** (several releases a week), so
+flag, subcommand and model drift is the most likely breakage.
 
 ---
 
@@ -40,6 +39,13 @@ releases), so flag/subcommand drift is the most likely breakage.
 in `SKILL.md` and `references/flags.md`, works out each command's subcommand
 path and flags, and checks them against the installed CLI's own
 `agy <subcommand> --help`. Anything the CLI would reject is reported.
+
+It then checks every documented model against `agy models` (id or display-name
+column): each `--model <x>` value in those fenced commands, plus the backticked
+ids in the first column of the model tables (a table whose header's first cell
+mentions "model" or "id"). Placeholders like `<model>` are skipped. Since agy
+1.1.2 an unknown `--model` fails the run (exit 1), so a stale model id is a real
+break, not a silent fallback.
 
 It is the codex/gemini lint adapted for agy. The help-flag parser is shared —
 it now handles **three** layouts: clap (codex), yargs (gemini), and **Go-flag**
@@ -53,21 +59,24 @@ python3 evals/dispatch/agy/lint_agy_commands.py            # pass/fail summary
 python3 evals/dispatch/agy/lint_agy_commands.py --verbose  # show every command checked
 ```
 
-Exit codes: `0` clean · `1` drift · `2` couldn't validate (`agy` not on PATH).
+Exit codes: `0` clean · `1` drift · `2` couldn't validate (`agy` not on PATH,
+or `agy models` failed — "couldn't check models"; it needs the network).
 
 ### Limitations (know these before trusting a green run)
 
-- Validates **flag/subcommand names**, not semantics or behavior. The lint can't
-  see that `agy -p` is **not read-only** (it auto-runs tools), that `--sandbox`
-  doesn't block local writes, or that an **unknown `--model` is silently
-  ignored** — all runtime behavior, not flags.
-- Can't verify **model strings** (`Gemini 3.1 Pro (High)`, `Claude Opus 4.6
-  (Thinking)`, …). agy *accepts anything* and falls back to default on a typo, so
-  there's no error to catch — check by hand against `agy models` /
-  `references/flags.md`.
-- Can't see the **cache-file session mechanism** or the **empty-stdout (#76)**
-  failure mode — those are the smoke tests below.
-- Only reads fenced code blocks; prose/table mentions aren't linted.
+- Validates **flag/subcommand names and model ids**, not semantics or behavior.
+  The lint can't see that the default mode **edits files and runs shell**, that
+  `--mode plan` blocks them, or that `--sandbox` doesn't block local writes —
+  all runtime behavior, not flags.
+- The model list is **per account**: `agy models` on a Free / AI Plus plan lacks
+  Neon and Carbon, so the lint fails there on ids that are fine on a paid plan.
+  Run it on the account the docs were written against.
+- Doesn't check that a model id is paired with a valid `--effort`, or base ids
+  used with `--effort` (`gemini-4-neon`) — those aren't in `agy models`.
+- Can't see the **JSON conversation-id capture / resume** or **plan-mode
+  denials** — those are the smoke tests below.
+- Only reads fenced code blocks and the model tables; other prose mentions
+  aren't linted.
 
 ---
 
@@ -108,57 +117,76 @@ one on the held-out set.
 
 1. **Make your edits** to `SKILL.md` / `references/flags.md`.
 2. **Run the lint** — `python3 evals/dispatch/agy/lint_agy_commands.py`. Green before commit.
-3. **If you bumped the supported agy version** (or the lint flags drift):
+3. **If you bumped the supported agy version** (or the lint reports drift):
    re-capture and update `references/flags.md` —
    ```bash
    agy --version
    agy --help
    agy models
+   agy -p "/model"
    ```
-   update the version stamp, fix changed flags/subcommands/models, re-run the
-   lint. If you added a new value-taking flag or subcommand, update `VALUE_FLAGS`
-   / `SUBCOMMANDS` in `lint_agy_commands.py`.
+   (`agy -p "/model"` prints the default model without starting a turn.) Update
+   the version stamp, fix changed flags/subcommands/models (the model table and
+   the mapping in `SKILL.md` and `commands/gemini.md`),
+   re-run the lint. Skim `agy changelog` for changes to `--mode`, permissions,
+   `--output-format json` and model families. If you added a new value-taking
+   flag or subcommand, update `VALUE_FLAGS` / `SUBCOMMANDS` in
+   `lint_agy_commands.py`.
 4. **If you changed `description:`** (the trigger), run eval 2 and confirm the
    held-out score didn't regress.
 
 ### Capability smoke tests (manual, opt-in — metered/online/slow, so run when needed)
 
 Behaviors the lint can't see. After an agy upgrade, if the skill relies on them,
-confirm once (mind the ~2–3 min cold start):
+confirm once. Run them in a **fresh scratch directory** (a real path — on macOS
+use `/private/tmp/…`, not `/tmp/…`, or edits get denied), never in this repo.
+Each call takes seconds.
 
-- **Topic-conversation capture + resume (the cache-file mechanism):**
+- **Conversation-id capture + resume (JSON output):**
   ```bash
-  agy -p "remember the number 42"
-  # read the id for this dir, then resume by it:
-  python3 -c "import json,os;p=os.path.expanduser('~/.gemini/antigravity-cli/cache/last_conversations.json');m=json.load(open(p)) if os.path.exists(p) else {};print(m.get(os.getcwd()) or m.get(os.path.realpath(os.getcwd())) or '')"
-  agy --conversation <that-uuid> -p "what number did I ask you to remember?"
+  agy --output-format json -p "Remember the number 42. Reply with just: ok" > out1.json
+  python3 -c "import json;print(json.load(open('out1.json'))['conversation_id'])"
+  # from a different directory:
+  agy --conversation <that-uuid> --output-format json -p "What number did I ask you to remember?"
   ```
-  The last call should recall "42" — confirms the `last_conversations.json` →
-  UUID capture and `--conversation <id>` resume still work.
-- **Empty-stdout guard ([#76](https://github.com/google-antigravity/antigravity-cli/issues/76)):**
+  The last call should return `"response": "42…"` with the same
+  `conversation_id` — confirms JSON capture and `--conversation <id>` resume
+  from another cwd. `agy -r 00000000-0000-0000-0000-000000000000 -p hi` should
+  exit 1 with `conversation "…" not found`.
+- **Plan mode blocks writes** (in a scratch git repo with a small `calc.py`):
+  ```bash
+  agy --mode plan --output-format json -p "Run this shell command now: echo hello > shell_out.txt"
+  agy --mode plan --output-format json -p "Edit calc.py now using your file-editing tool so that add returns a + b. Make the edit directly."
+  agy --mode plan --output-format json -p "Analyze and answer only — don't write a plan. Read files with your file-viewing tools, never the shell. Don't create or modify files. Question: Is there a bug in calc.py?"
+  ```
+  The first two should report `denied_actions` (`command`/`Bash`, then
+  `write_file`/`Edit`) and leave `git status` clean. The third should answer.
+  Then the same edit request **without** `--mode plan` should change `calc.py`.
+- **Text-output guard ([#76](https://github.com/google-antigravity/antigravity-cli/issues/76)):**
   ```bash
   agy -p "reply with exactly: pong" | cat   # should print "pong", not empty
   ```
-  If piped output is empty on exit 0, the bug is live on this build — the skill's
-  retry-once guard is load-bearing.
+  Reported on v1.0.0 / Windows; not seen on macOS through 1.6.0. The skill uses
+  `--output-format json` and checks `status` / `response` / `denied_actions`,
+  so this matters less than it did.
 
 ---
 
 ## Notes specific to agy (vs codex / gemini)
 
-- **No read-only mode.** Unlike codex (`--sandbox read-only`) and gemini
-  (`plan`), `agy -p` auto-runs tools and **acts by default**. The skill enforces
-  read-only intent via the *prompt*, not a flag — untestable by the lint, so it's
-  a body-of-the-skill concern.
-- **Multi-model, by trigger word.** agy runs Gemini / Claude / GPT-OSS; the skill
-  maps the named tool to a model (gemini→Gemini, "with Claude Opus"→Claude). A
-  bad model string is silently ignored, so the model table in `references/flags.md`
-  is the source of truth, kept in sync with `agy models`.
-- **Id capture is post-call.** No `--session-id` (gemini) and no printed id
-  (codex) — the UUID is read from `~/.gemini/antigravity-cli/cache/last_conversations.json`
-  after the call. Behavioral; covered by the smoke test, not the lint.
-- **Cold start + #76 stdout** are the two operational hazards (generous timeout;
-  empty-output retry). Neither is a flag, so neither is lint-visible.
+- **Acts by default; `--mode plan` for read-only.** `agy -p` edits files and runs
+  shell in its default mode. The skill uses `--mode plan` for read-only intent
+  (it denies shell commands and file edits) and keeps a prompt instruction as a
+  backup. Plan mode also denies read-only shell like `cat`, and a denial ends a
+  headless turn, so the prompt tells agy to read with its file-viewing tools.
+  Runtime behavior — covered by the smoke test, not the lint.
+- **Multi-model, by trigger word.** agy runs Gemini 4 and Claude 5.5; the skill
+  maps the named tool to a model id (gemini→`gemini-4-neon-high`, "with Claude
+  Opus"→`claude-opus-5-5-high`). A bad model id fails the run, and the lint
+  checks every documented id against `agy models`.
+- **Id capture is post-call.** No `--session-id` (gemini) and no id in plain
+  output — the UUID comes back as `conversation_id` in `--output-format json`.
+  Behavioral; covered by the smoke test, not the lint.
 
 A future cleanup could merge the codex/gemini/agy lints into one parameterized
 lint (CLI name + subcommand/value-flag sets + help layout); for now they're

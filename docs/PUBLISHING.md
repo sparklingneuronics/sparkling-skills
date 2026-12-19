@@ -1,8 +1,9 @@
 # Publishing & maintaining the sparkling-skills marketplace
 
 This repo is **both** a Claude Code marketplace and the plugin it serves. This doc covers how
-to publish it and ship updates. For the underlying mechanics in depth (real-world examples,
-full schemas), see [`research/`](./research/).
+to publish it and ship updates. For the underlying mechanics and full schemas, see the
+[marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference) and the
+[manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference).
 
 ## How it's wired
 
@@ -47,7 +48,7 @@ without bumping `plugin.json`'s `version`, existing users get **no update**. So 
   for fast iteration).
 
 Don't set `version` in **both** `plugin.json` and the marketplace entry — `plugin.json` wins
-silently. The marketplace entry here intentionally omits `version`.
+at install time, and `claude plugin validate` warns about the mismatch. The marketplace entry here intentionally omits `version`.
 
 Version each plugin independently. A collaboration-only release does not require bumping dispatch. Before releasing collaboration, also exercise its manual behavioral acceptance cases and verify discovery in the supported hosts; do not claim untested compatibility.
 
@@ -78,5 +79,6 @@ A consuming repo's `.claude/settings.json` can declare `extraKnownMarketplaces` 
 - Marketplaces — https://code.claude.com/docs/en/plugin-marketplaces
 - Discover / install — https://code.claude.com/docs/en/discover-plugins
 - Reference — https://code.claude.com/docs/en/plugins-reference
-- Full research — [`research/01-official-mechanics.md`](./research/01-official-mechanics.md),
-  [`research/02-real-examples-and-repo-fit.md`](./research/02-real-examples-and-repo-fit.md)
+- Marketplace reference — https://code.claude.com/docs/en/plugins/marketplace-reference
+- Manifest reference — https://code.claude.com/docs/en/plugins/manifest-reference
+- Plugin directory pre-submission checklist — https://claude.com/docs/plugins/pre-submission-checklist

@@ -29,8 +29,8 @@ So we test those two things directly, cheaply, and deterministically:
 |---|------|----------------|------|-------|
 | 1 | **Command-parse lint** (`lint_codex_commands.py`) | CLI drift — a documented command using a flag/subcommand the installed CLI no longer accepts | ~1s, offline | `codex` on PATH |
 | 2 | **Trigger cases** (`trigger_cases.json`) | Mis-firing — skill triggering on near-misses (e.g. `gemini`, image-gen, "do it yourself") or failing to trigger when it should | LLM loop | skill-creator + `claude` CLI |
-| 3 | **Capability probe** (`probe_codex_capabilities.py`) | *Semantic* drift — flags that are individually valid but can't be combined, value sets that gained/lost a variant, model×effort pairs the API refuses | tier 1 ~2s free; tier 2 paid | `codex` on PATH + auth (tier 2) |
-| 4 | **Behavior probe** (`probe_skill_behavior.py` + `fake_codex.py`) | The *judgment* layer — topic routing, sandbox selection, the codex↔agy boundary. Asserts on the argv the skill actually builds | Claude tokens; **no** codex/OpenAI usage | `claude` CLI |
+| 3 | **Capability probe** (`probe_codex_capabilities.py`) | *Semantic* drift — flags that are individually valid but can't be combined, value sets that gained/lost a variant, a newly listed model the docs don't cover, model×effort pairs the API refuses | tier 1 ~2s free; tier 2 paid | `codex` on PATH + auth (tier 2) |
+| 4 | **Behavior probe** (`probe_skill_behavior.py` + `fake_codex.py` + `fake_noop_cli.py`) | The *judgment* layer — topic routing, sandbox selection, the codex↔agy boundary. Asserts on the argv the skill actually builds | Claude tokens; **no** codex/OpenAI usage | `claude` CLI |
 
 Eval 1 is the highest-value one: CLI drift is the demonstrated failure mode
 (the skill once shipped `codex review --skip-git-repo-check`, which a CLI
@@ -102,9 +102,10 @@ correct. Flag *values* (`-m gpt-5.5`, `--sandbox read-only`) and placeholders
   (`Unknown feature flag`). Likewise `-c web_search="on"` passes the lint though
   the CLI only accepts `disabled`/`cached`/`indexed`/`live`. (Note: `--enable
   web_search` itself is still *accepted-but-deprecated* on 0.165.0, not an error.)
-  Feature/config *values* are a source/CLI check, not a lint check. Handy trick:
-  `--strict-config` turns an unknown `-c` key or bad value into a hard error, so
-  `codex exec --strict-config -c <key>=<value> …` is a cheap way to verify one.
+  Feature/config *values* are a source/CLI check, not a lint check. Since codex
+  0.175.0 an unknown `-c` key or a bad value is a hard error at startup (before
+  that it took `--strict-config`), so `codex exec -c <key>=<value> -m no-such-model …`
+  is a cheap way to verify one: a good key gets as far as the model error.
 - It can't verify **model names** (`gpt-5.6-luna`, …) — the CLI doesn't
   enumerate them in `--help`. Those are checked by hand; see the model table in
   `references/flags.md`, which records live probe results per model. This is
@@ -173,6 +174,8 @@ skill has shipped.
 python3 evals/dispatch/codex/probe_codex_capabilities.py                     # tier 1 only (free, ~2s)
 python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix            # + paid sweep
 python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix --markdown # emit the flags.md table
+python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix --markdown --models gpt-6.2-sol,gpt-6.2-astra
+                                                                  # sweep only the named models
 ```
 
 **Tier 1 — invariants (free).** Everything here resolves at argument-parse or
@@ -185,19 +188,39 @@ for `--sandbox` and `web_search` by feeding the CLI a bogus value and parsing
 its own rejection message. That turns "OpenAI added a `web_search` mode" from a
 silent doc rot into a failing check.
 
+Two more tier-1 checks compare `codex debug models` with the model table in
+`references/flags.md`:
+
+- every `visibility: list` model must appear in the table's first column, and
+- no row whose status cell says "default" may be a model the catalog describes
+  as "previous generation" or "legacy".
+
+This is how new models get noticed. The catalog is fetched from OpenAI and
+cached in `~/.codex/models_cache.json`, so it changes **without a CLI upgrade**:
+on one 0.173.0 binary, `gpt-6.3-astra` appeared and `gpt-6.2-astra` was relabelled
+"previous generation" within a day. When the check fails, add the missing rows
+(status and description from `codex debug models`), move the default marker if
+needed, and probe just the new models' efforts with `--matrix --models …`.
+The real default isn't in the catalog. Read it from the `model:` line of one
+`codex exec --ignore-user-config --sandbox read-only --skip-git-repo-check` call
+in a temp dir.
+
 **Tier 2 — model × effort matrix (paid, opt-in).** One real `codex exec` per
 cell, run in parallel, printing the markdown table that lives in the
 *Reasoning effort* section of `references/flags.md`. Models are discovered from
 `codex debug models` (the CLI's own resolved catalog), so a newly
 shipped model joins the sweep without editing this file. Budget one trivial
-call per cell — the current lineup is ~48.
+call per cell: 8 per listed model (9 listed on 0.173.0, so 72 calls). To probe only
+new models, pass `--models a,b`.
 
 This tier is what caught: `gpt-6-astra` rejecting `none` (on the *default*
 model), `gpt-5.4-mini` rejecting `max`, `ultra` being accepted everywhere while
 appearing in no API enumeration, and `minimal` failing for two different
 reasons depending on the model. On the 0.165.0 re-run it caught the new default,
 `gpt-6.1-sol`, rejecting `none` too — while every other model accepts `none`
-even though the catalog lists it for none of them.
+even though the catalog lists it for none of them. On 0.173.0 a `--models` run
+over the three new models (`gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`) found
+all three rejecting `none` as well.
 
 **Don't wire tier 2 into pre-commit** — it costs real money and needs auth. It's
 a release-time / CLI-upgrade check. Tier 1 is cheap enough to run beside the lint.
@@ -217,7 +240,16 @@ python3 evals/dispatch/codex/probe_skill_behavior.py --keep        # keep scratc
 python3 evals/dispatch/codex/probe_skill_behavior.py --workers 1   # serial, easier to debug
 ```
 
-`fake_codex.py` goes on `PATH` as `codex`. It records every invocation as JSON
+`fake_codex.py` goes on `PATH` as `codex`. `fake_noop_cli.py` goes on `PATH` as
+`agy` and `gemini`: it runs nothing, logs each call to `other_calls.jsonl` in the
+scenario's scratch dir, and the runner prints those calls as `stubbed:` lines.
+Without it, `negative-gemini` reached the real `agy` CLI, because the headless
+`claude -p` runs with `bypassPermissions`. These calls aren't asserted on (only the
+codex `SKILL.md` is loaded, so whether Claude then calls agy is outside this
+skill's control). The same shell-profile caveat applies as for `codex`: if the Bash
+tool's profile prepends the real binary's directory, a stub can be bypassed.
+
+`fake_codex.py` records every invocation as JSON
 and returns just enough well-formed output to keep the documented flow alive —
 a `thread.started` event on `--json` (with a deterministic id), an answer
 written to `-o`, a run header on stderr, exit 0. That fidelity matters: the
@@ -281,6 +313,18 @@ diagnostic call the scenario didn't ask for — assert on the *shape* of calls
 Judging answer quality is deliberately out of scope: that would be grading
 codex, which is the benchmark this eval suite exists to avoid.
 
+It also can't see how Claude Code loads the skill. The runner passes `SKILL.md`
+with `--append-system-prompt`, so it skips the plugin's name resolution. That
+hid a real bug: while the plugin had both `commands/codex.md` and
+`skills/codex/`, both resolved to `dispatch:codex` and the command won.
+`/dispatch:codex` and the Skill tool loaded the short command text, and Claude
+then improvised the codex call without the skill (no `--json`, no
+`--skip-git-repo-check`, session id scraped from `~/.codex/sessions`). The
+command file was removed; the skill itself answers `/dispatch:codex`. Don't add
+a command with the same name as a skill. To check the real loading path, run
+`claude -p "/dispatch:codex …" --plugin-dir plugins/dispatch --output-format
+stream-json --verbose` with a logging `codex` wrapper first on `PATH`.
+
 ---
 
 ## When you update the skill — the checklist
@@ -288,14 +332,14 @@ codex, which is the benchmark this eval suite exists to avoid.
 1. **Make your edits** to `SKILL.md` / `references/flags.md`.
 2. **Run the lint** — `python3 evals/dispatch/codex/lint_codex_commands.py`. Green before commit.
    Run **eval 3 tier 1** too (`probe_codex_capabilities.py`) — same cost, catches
-   a different class.
+   a different class, including models OpenAI shipped since the table was last updated.
 3. **If you bumped the supported codex version** (or either check flags drift):
    run `probe_codex_capabilities.py --matrix --markdown` and paste the refreshed
    effort table into `references/flags.md`, then re-capture the CLI surface —
    ```bash
    codex --version
    codex --help; codex exec --help; codex exec resume --help
-   codex review --help; codex exec review --help
+   codex exec fork --help; codex review --help; codex exec review --help
    codex features list
    ```
    update the version stamp at the top of `flags.md`, fix any changed

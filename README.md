@@ -40,13 +40,13 @@ Stop alt-tabbing to ChatGPT or Gemini to sanity-check Claude - then pasting the 
 | Skill | Delegates to | Use it for | Needs |
 |-------|--------------|------------|-------|
 | `/codex` | OpenAI **Codex** CLI (`codex exec`) | second opinions, review, refactors, research, images | `codex` CLI + `codex login` |
-| `/agy` *(also `/gemini`)* | Google **Antigravity** CLI (`agy`) - **multi-model**: Gemini 3.x, Claude 4.6, GPT-OSS | second opinions, review, refactors, research, images | Antigravity + Google sign-in |
+| `/agy` *(also `/gemini`)* | Google **Antigravity** CLI (`agy`) - **multi-model**: Gemini 4, Claude Opus/Sonnet 5.5 | second opinions, review, refactors, research, images | Antigravity + Google sign-in |
 
 Each skill keeps a **separate conversation per topic** (so "continue with codex" resumes the right thread), treats the other model as a **peer, not an authority**, and runs **only when you name it** - a bare "review this" or "create an image" won't auto-delegate.
 
 > **Invoking the commands:** they're namespaced under the plugin, so the reliable form is `/dispatch:codex`, `/dispatch:agy`, `/dispatch:gemini`. (You can also just **name the tool in plain language** - "ask codex …", "check with agy …" - which is the usual way to use it.)
 
-> **Why `agy` and not `gemini`?** Google deprecated gemini-cli's free individual tier and points users to **Antigravity** - its multi-model agent CLI. So `/agy` is the working successor, and it does *more*: one flag routes your task to a Gemini, Claude, or GPT-OSS model. `/gemini` still works as a familiar alias - it runs through `agy` on a Gemini model.
+> **Why `agy` and not `gemini`?** Google deprecated gemini-cli's free individual tier and points users to **Antigravity** - its multi-model agent CLI. So `/agy` is the working successor, and it does *more*: one flag routes your task to a Gemini or Claude model. `/gemini` still works as a familiar alias - it runs through `agy` on a Gemini model.
 
 > `dispatch` wraps the Codex and Antigravity CLIs, which you install and authenticate yourself - no API keys are stored (both use OAuth / a Google sign-in). Not affiliated with OpenAI or Google; Codex, Gemini, and Antigravity are their respective trademarks.
 
@@ -135,7 +135,7 @@ codex and agy remember separate conversations by topic, so you can switch tasks 
 - **Delegation, not impersonation.** Claude shows you the actual `codex` / `agy` command and the result; any edits land as normal untracked changes for you to review.
 - **Topic-aware sessions.** Each topic gets its own external conversation, resumed by id, so follow-ups land in the right thread.
 - **Peer, not authority.** Claude cross-checks the other model and pushes back when it disagrees - you decide.
-- **Mind the safety model.** Codex defaults to **read-only**. `agy` is **agentic - it can edit files and run commands by default** (there's no read-only flag), so dispatch asks it to analyze-only for second opinions and surfaces any changes via `git status`. No API keys - both use OAuth / Google sign-in.
+- **Mind the safety model.** Codex defaults to **read-only**. `agy` is **agentic - its default mode edits files and runs commands**, so dispatch runs second opinions in agy's `plan` mode, which refuses edits and shell commands, and still checks `git status` afterwards. No API keys - both use OAuth / Google sign-in.
 
 ### Uninstall
 
@@ -151,13 +151,13 @@ codex and agy remember separate conversations by topic, so you can switch tasks 
 No. Codex uses OAuth (`codex login`); `agy` uses a free Google account (Antigravity sign-in). The plugin never stores or passes keys.
 
 #### What happened to Gemini?
-Google deprecated gemini-cli's free individual tier (it now errors with `IneligibleTierError`) and points users to **Antigravity**. So dispatch delegates Gemini work through Antigravity's `agy` instead - which also runs Claude and GPT-OSS models. `/gemini` still works: it's an alias that routes through `agy` on a Gemini model.
+Google deprecated gemini-cli's free individual tier (it now errors with `IneligibleTierError`) and points users to **Antigravity**. So dispatch delegates Gemini work through Antigravity's `agy` instead - which also runs Claude models. `/gemini` still works: it's an alias that routes through `agy` on a Gemini model.
 
 #### Does it work on Windows?
 Yes - it's pure Claude Code, with no bundled shell scripts. The one requirement on Windows is **Git for Windows**: Claude Code runs the commands through its Git Bash, so the same POSIX commands work across Windows, macOS, and Linux. (Without Git Bash it falls back to PowerShell, where they won't.)
 
 #### Heads up - can `agy` change my files?
-Yes. Unlike Codex (read-only by default), `agy` is agentic and acts by default. For a second opinion dispatch asks it to analyze only and shows you any edits via `git status` - but it *can* write files and run commands, so treat it like a capable teammate, not a read-only oracle.
+Yes. Unlike Codex (read-only by default), `agy` is agentic and acts by default. For second opinions dispatch runs it in `plan` mode, which refused file edits and shell commands in testing, and still checks `git status` afterwards. Fix-it tasks and images use agy's default mode, where it *can* write files and run commands - treat it like a capable teammate there.
 
 #### Can I install just one skill?
 The `dispatch` plugin bundles both, but each triggers only when you name its tool and needs only its own CLI. Install just the `codex` CLI and you'll only ever use `/codex`.
@@ -166,7 +166,7 @@ The `dispatch` plugin bundles both, but each triggers only when you name its too
 By design. dispatch runs only when you explicitly name **codex**, **agy**, or **gemini**, so it never hijacks a request meant for Claude itself (or for another tool). Name the tool to delegate.
 
 #### Which model does it use?
-Codex uses whatever your `codex` CLI treats as current - the skill deliberately doesn't pin a model, so it never goes stale. `agy` defaults to Gemini 3.5 Flash - or name one inline: "ask agy with Claude Opus", "a quick Gemini take", "with GPT-OSS". Defaults are stated up front so you can override.
+Codex uses whatever your `codex` CLI treats as current - the skill deliberately doesn't pin a model, so it never goes stale. `agy` uses its own default (Gemini 4 Neon on a paid plan) - or name one inline: "ask agy with Claude Opus", "a quick Gemini take". Defaults are stated up front so you can override.
 
 ---
 
@@ -199,7 +199,7 @@ See the [plugin guide](plugins/collaboration/README.md), [copyable new-chat prom
 
 ## Maintenance
 
-Actively maintained - issues and pull requests welcome. The `dispatch` plugin is verified against **codex-cli 0.165.0** and **agy (Antigravity) 1.0.10**; each skill re-checks its documented commands against the installed CLI, so it fails loudly rather than silently when a CLI changes. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+Actively maintained - issues and pull requests welcome. The `dispatch` plugin is verified against **codex-cli 0.179.0** and **agy (Antigravity) 1.6.0**; each skill re-checks its documented commands and model names against the installed CLI, so it fails loudly rather than silently when a CLI changes. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

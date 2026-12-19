@@ -9,10 +9,15 @@ gemini's yargs. Extracts every `agy …` command from the skill's markdown
 (SKILL.md + references/flags.md) and validates each command's subcommand path
 and flags against the *installed* agy CLI's own `--help`.
 
-Guards the skill's #1 failure mode: CLI drift. agy is brand-new (v1.0.x) and
-moves fast — when it renames/moves/removes a flag, a documented command
-silently breaks. This fails loudly instead — deterministically, offline (help
-is local; no auth/network), no LLM.
+It also checks every model the skill documents — each `--model <x>` value in a
+fenced agy command, and the backticked ids in the first column of the model
+tables — against `agy models` (id or display-name column). Since agy 1.1.2 an
+unknown `--model` fails the run, so a stale model string is a real break.
+
+Guards the skill's #1 failure mode: CLI drift. agy moves fast — when it
+renames/moves/removes a flag or retires a model, a documented command breaks.
+This fails loudly instead — deterministically, no LLM. The flag check is
+offline; the model check calls `agy models`, which needs the network.
 
 Usage:
     python3 evals/dispatch/agy/lint_agy_commands.py              # lint the sibling skill
@@ -21,8 +26,8 @@ Usage:
 
 Exit codes:
     0  all documented commands are valid against the installed CLI
-    1  at least one command uses an unknown subcommand or flag (drift)
-    2  could not validate (agy not on PATH)
+    1  at least one command uses an unknown subcommand, flag, or model (drift)
+    2  could not validate (agy not on PATH, or `agy models` failed)
 
 Cross-platform: pure Python 3 stdlib — runs on Windows, macOS, and Linux.
 """
@@ -41,7 +46,9 @@ CLI = "agy"
 # Known agy subcommand words, used to peel a subcommand chain out of a
 # command's tokens.
 SUBCOMMANDS = {
-    "changelog", "help", "install", "models", "plugin", "plugins", "update",
+    "acp", "agent", "agents", "agentview", "changelog", "conversations", "help",
+    "install", "login", "logout", "mcp", "mic-serve", "models", "plugin", "plugins",
+    "remote-control", "server", "update", "usage",
 }
 
 # Flags that consume the following token as their value (so a value like a model
@@ -49,8 +56,11 @@ SUBCOMMANDS = {
 VALUE_FLAGS = {
     "-p", "--print", "--prompt",
     "-i", "--prompt-interactive",
-    "--model", "--conversation",
-    "--add-dir", "--print-timeout", "--log-file",
+    "--model", "--effort", "--mode",
+    "--conversation", "-r", "--resume",
+    "--output-format", "--input-format", "--json-schema",
+    "--agent", "--project", "--settings",
+    "--add-dir", "--print-timeout", "--log-file", "--hub-port",
 }
 
 # Flags every command accepts; never treat these as drift. (`--version` works
@@ -177,6 +187,85 @@ def scan_block(block: list[tuple[int, str]]) -> list[tuple[int, str]]:
     return found
 
 
+def fetch_models() -> set[str] | None:
+    """Every id and display name `agy models` prints (one `id<TAB>name` per
+    line), or None if the call fails (it needs the network)."""
+    try:
+        proc = subprocess.run([CLI, "models"], capture_output=True, text=True,
+                              timeout=120)
+    except Exception:
+        return None
+    if proc.returncode != 0:
+        return None
+    names = {col.strip() for line in proc.stdout.splitlines() if "\t" in line
+             for col in line.split("\t") if col.strip()}
+    return names or None
+
+
+def is_placeholder(value: str) -> bool:
+    return value.startswith("<") or value.startswith("-") or not value
+
+
+def documented_models(md: str) -> list[tuple[int, str]]:
+    """(line_number, model) for every `--model` value in a fenced agy command,
+    plus backticked ids in the first column of a table whose header's first
+    cell mentions a model or id."""
+    found: list[tuple[int, str]] = []
+    for ln, command in extract_commands(md):
+        try:
+            tokens = shlex.split(command)
+        except ValueError:
+            tokens = command.split()
+        for i, tok in enumerate(tokens):
+            if tok == "--model" and i + 1 < len(tokens):
+                found.append((ln, tokens[i + 1]))
+            elif tok.startswith("--model="):
+                found.append((ln, tok.split("=", 1)[1]))
+    in_table = model_table = False
+    for ln, line in enumerate(md.splitlines(), start=1):
+        if not line.lstrip().startswith("|"):
+            in_table = False
+            continue
+        first = line.strip().strip("|").split("|")[0]
+        if not in_table:  # header row
+            in_table = True
+            model_table = bool(re.search(r"model|\bids?\b", first, re.I))
+            continue
+        if model_table and not re.fullmatch(r"[\s:-]*", first):
+            found.extend((ln, m) for m in re.findall(r"`([^`]+)`", first))
+    return [(ln, m) for ln, m in found if not is_placeholder(m)]
+
+
+def inline_model_ids(md: str) -> list[tuple[int, str]]:
+    """(line_number, model) for model ids written inline in backticks, e.g.
+    `--model gemini-4-neon-high` or `claude-opus-5-5-high`. Used for the slash
+    commands, which pin models in prose rather than in fenced blocks (that is
+    how /gemini broke unnoticed when agy retired its 3.x models)."""
+    found: list[tuple[int, str]] = []
+    for ln, line in enumerate(md.splitlines(), start=1):
+        for span in re.findall(r"`([^`]+)`", line):
+            m = re.fullmatch(r'(?:--model[ =])?"?([^"]+?)"?', span.strip())
+            value = m.group(1) if m else ""
+            if span.strip().startswith("--model") or re.fullmatch(
+                    r"(gemini|claude)-[a-z0-9-]+", value):
+                found.append((ln, value))
+    return [(ln, m) for ln, m in found if not is_placeholder(m)]
+
+
+def lint_models(path: Path, known: set[str], verbose: bool,
+                inline: bool = False) -> tuple[int, list[str]]:
+    problems: list[str] = []
+    md = path.read_text(encoding="utf-8")
+    models = inline_model_ids(md) if inline else documented_models(md)
+    for ln, model in models:
+        loc = f"{path.name}:{ln}"
+        if model not in known:
+            problems.append(f"{loc}: model `{model}` is not in `{CLI} models`")
+        elif verbose:
+            print(f"  ok  {loc}: model {model}")
+    return len(models), problems
+
+
 def lint_file(path: Path, cache: dict, verbose: bool) -> list[str]:
     problems: list[str] = []
     for ln, command in extract_commands(path.read_text(encoding="utf-8")):
@@ -225,12 +314,30 @@ def main() -> int:
         for p in missing:
             print(f"✗ required lint target missing: {p}", file=sys.stderr)
         return 1
+    known_models = fetch_models()
+    if known_models is None:
+        print(f"couldn't check models: `{CLI} models` failed (it needs the "
+              "network and a signed-in account). Retry when online.",
+              file=sys.stderr)
+        return 2
+
     cache: dict = {}
     all_problems: list[str] = []
-    checked = 0
+    checked = models_checked = 0
     for path in targets:
         checked += len(extract_commands(path.read_text(encoding="utf-8")))
         all_problems.extend(lint_file(path, cache, args.verbose))
+        n, problems = lint_models(path, known_models, args.verbose)
+        models_checked += n
+        all_problems.extend(problems)
+    # The /agy and /gemini commands name models inline; check those too.
+    commands_dir = args.skill.parents[1] / "commands"
+    for name in ("agy.md", "gemini.md"):
+        path = commands_dir / name
+        if path.exists():
+            n, problems = lint_models(path, known_models, args.verbose, inline=True)
+            models_checked += n
+            all_problems.extend(problems)
 
     if checked == 0:
         print(f"✗ zero {CLI} commands extracted — lint coverage is empty",
@@ -242,11 +349,12 @@ def main() -> int:
         print(f"✗ {len(all_problems)} issue(s) across {checked} command(s):\n")
         for p in all_problems:
             print(f"  ✗ {p}")
-        print("\nRefresh `references/flags.md` against the new CLI, fix the "
-              "commands above, and re-run.")
+        print("\nRefresh `references/flags.md` against the new CLI (and "
+              f"`{CLI} models`), fix the entries above, and re-run.")
         return 1
 
-    print(f"✓ all {checked} documented {CLI} commands are valid against {CLI} {version}")
+    print(f"✓ all {checked} documented {CLI} commands and {models_checked} "
+          f"model references are valid against {CLI} {version}")
     return 0
 
 
