@@ -16,7 +16,9 @@ This probe covers that gap in two tiers:
       Assertions that resolve at argument-parse or config-load time, before any
       network call. Also *derives* the valid value sets for `--sandbox` and
       `web_search` from the CLI's own rejection messages, so a new or removed
-      mode shows up as a diff rather than a surprise.
+      mode shows up as a diff rather than a surprise. And it checks the model
+      table in `references/flags.md` against `codex debug models`, so a newly
+      listed model fails the run until the docs know about it.
 
   Tier 2 — model x effort matrix (PAID, opt-in via --matrix)
       One real `codex exec` per cell. Emits the markdown table that lives in
@@ -30,6 +32,8 @@ Usage:
     python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix --markdown
                                                             # print the flags.md table
     python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix --json OUT.json
+    python3 evals/dispatch/codex/probe_codex_capabilities.py --matrix --models gpt-6.2-sol,gpt-6.2-astra
+                                                            # sweep only the named models
 
 Exit codes:
     0  every invariant held
@@ -47,15 +51,19 @@ import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
+
+FLAGS_MD = (Path(__file__).resolve().parents[3] / "plugins" / "dispatch" / "skills"
+            / "codex" / "references" / "flags.md")
 
 TRIVIAL_PROMPT = "Reply with exactly the single word OK and nothing else."
 
-# Models to sweep in tier 2. Discovered from the CLI's embedded presets when
-# possible (so a newly shipped model is picked up automatically); this list is
-# the fallback and the ordering hint.
+# Models to sweep in tier 2. Discovered from `codex debug models` when possible
+# (so a newly shipped model is picked up automatically); this list is only the
+# fallback when the catalog can't be read.
 FALLBACK_MODELS = [
-    "gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna",
-    "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+    "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.1-sol",
+    "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna",
 ]
 EFFORTS = ["none", "low", "medium", "high", "xhigh", "max", "ultra", "minimal"]
 
@@ -173,6 +181,44 @@ class Invariants:
                    websearch == ["disabled", "cached", "indexed", "live"],
                    ", ".join(websearch) or "could not enumerate")
 
+        # New models announce themselves: the catalog is fetched from OpenAI and
+        # can change without a CLI upgrade, so this is what notices a release.
+        catalog = model_catalog()
+        documented, defaults = documented_models()
+        listed = [m["slug"] for m in catalog if m.get("visibility") == "list"]
+        missing = [s for s in listed if s not in documented]
+        self.check("every `visibility: list` model is in the flags.md model table",
+                   bool(listed) and not missing,
+                   ("missing: " + ", ".join(missing)) if missing
+                   else "could not read `codex debug models`")
+        desc = {m["slug"]: (m.get("description") or "") for m in catalog}
+        stale = [s for s in defaults
+                 if re.search(r"previous generation|legacy", desc.get(s, ""), re.I)]
+        self.check("flags.md's default model isn't previous-generation/legacy",
+                   bool(defaults) and not stale,
+                   (", ".join(f"{s}: {desc[s]!r}" for s in stale)) if stale
+                   else "no row marked default in the flags.md model table")
+
+
+def documented_models() -> tuple[set[str], list[str]]:
+    """Slugs in the flags.md model table, and those whose status says 'default'."""
+    try:
+        text = FLAGS_MD.read_text(encoding="utf-8")
+    except OSError:
+        return set(), []
+    section = text.split("\n## Models", 1)[-1].split("\n## ", 1)[0]
+    slugs: set[str] = set()
+    defaults: list[str] = []
+    for line in section.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if not line.startswith("|") or len(cells) < 2:
+            continue
+        names = re.findall(r"`([\w.-]+)`", cells[0])
+        slugs.update(names)
+        if "default" in cells[1].lower():
+            defaults += names
+    return slugs, defaults
+
 
 # ---------------------------------------------------------------- tier 2
 
@@ -262,6 +308,9 @@ def main() -> int:
                     help="print the matrix as a markdown table for references/flags.md")
     ap.add_argument("--json", metavar="FILE", help="write raw matrix results to FILE")
     ap.add_argument("--workers", type=int, default=6, help="parallel calls (default 6)")
+    ap.add_argument("--models", metavar="A,B",
+                    help="sweep only these comma-separated models (default: every "
+                         "`visibility: list` model)")
     args = ap.parse_args()
 
     if shutil.which("codex") is None:
@@ -283,7 +332,8 @@ def main() -> int:
     results: list[dict] = []
     if args.matrix:
         print("\nTier 2 — model x effort matrix (paid):")
-        models = discover_models()
+        models = ([m.strip() for m in args.models.split(",") if m.strip()]
+                  if args.models else discover_models())
         results = run_matrix(models, args.workers)
         if args.json:
             with open(args.json, "w", encoding="utf-8") as f:

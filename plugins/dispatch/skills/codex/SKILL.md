@@ -1,6 +1,7 @@
 ---
 name: codex
 description: "Route a task to OpenAI's Codex CLI (`codex exec`) instead of doing it yourself. Use this skill ANY time the user names codex or types `/codex` — even for routine work Claude could handle, because the user is choosing to delegate. The intent: 'ask codex', 'have codex review/refactor this', 'check/validate with codex', 'see what codex thinks', 'second opinion from codex', 'use codex to create an image', 'continue/resume with codex'. Covers coding (review, analysis, refactoring, file edits, debugging) and non-coding (emails, documents, decisions, research), plus generating or editing images. Keeps a separate Codex thread per topic, so 'continue with codex' resumes the right thread. Do NOT use when the request delegates only to agy, antigravity, or gemini (if a request names both Codex and agy/gemini, both skills run — handle the Codex part here), when no tool is named (a bare 'create an image' or 'review my PR'), or when the user wants Claude itself to do the work. Companion to `/agy`."
+argument-hint: "<task to delegate to codex>"
 ---
 
 # Codex
@@ -10,7 +11,7 @@ Delegate a prompt to OpenAI's `codex` CLI and stream the result back. The user k
 ## When to use
 
 Trigger on:
-- `/codex <prompt>` — explicit invocation
+- `/codex <prompt>` (`/dispatch:codex` when namespaced) — explicit invocation; delegate it, don't answer it yourself. A bare `/codex` means delegate what the user is currently working on
 - "ask codex ...", "run codex ...", "have codex ...", "get codex's take on ..."
 - "check with codex", "validate with codex", "see what codex thinks" — generic delegation; **you infer the topic** (the user won't name it)
 - second opinions / parallel checks on anything — code, but also **non-coding**: "have codex review this email", "see what codex thinks of this plan"
@@ -50,7 +51,7 @@ Then invoke immediately. **The one thing to confirm before running is a writable
 - `workspace-write` — edits files in the workspace; shell still gated. Use for refactors/file edits. **Confirm before running.** Be accurate about the scope when you describe it: the writable set defaults to the working dir **plus `/tmp` and `$TMPDIR`**, not the working dir alone.
 - `danger-full-access` — full filesystem + network. **Only with explicit, this-call permission.**
 
-If the user named params inline (`/codex --model gpt-6-luna --sandbox workspace-write refactor X`), honor them and skip the preamble. The model list, effort levels (`low|medium|high|xhigh|max` work on every current model; `none` fails on some, including the default `gpt-6.1-sol`; `minimal` fails everywhere), and working-dir flag (`-C <DIR>`) are in `references/flags.md` — only surface alternatives if the user wants to tune. On a genuinely hard task it's worth reaching for depth explicitly with `-c model_reasoning_effort="high"`.
+If the user named params inline (`/codex --model gpt-6-luna --sandbox workspace-write refactor X`), honor them and skip the preamble. The model list, effort levels (`low|medium|high|xhigh|max` work on every current model; `none` fails on several, including the default `gpt-6.3-astra`; `minimal` fails everywhere), and working-dir flag (`-C <DIR>`) are in `references/flags.md` — only surface alternatives if the user wants to tune. On a genuinely hard task it's worth reaching for depth explicitly with `-c model_reasoning_effort="high"`.
 
 > **Note:** `codex exec` is non-interactive — there's no `-a/--ask-for-approval` flag, so the sandbox setting alone governs what codex can touch (which is why it's the one knob that carries risk). There *is* `--approve-for-me`, but read what it actually does before offering it: it runs under `workspace-write` **and auto-approves escalations** — verified writing outside the workspace where a plain `--sandbox workspace-write` refused. So it sits **above** `workspace-write` on the risk ladder, not between it and `read-only`. It also **cannot be combined with `-s/--sandbox`** (that's a parse error, exit 2), so using it means giving up your sandbox choice entirely. Treat it like `danger-full-access`: only on explicit, this-call permission. `--dangerously-bypass-approvals-and-sandbox` is for externally-sandboxed environments only — never set it without explicit user OK.
 
@@ -130,7 +131,7 @@ codex exec --skip-git-repo-check resume <UUID> -o <ansfile> "<bridge + prompt>" 
 
 - **Resume by stored UUID, not `--last`.** `--last` just grabs the newest session — which may be a different topic's thread. Use it only as a fallback when there's exactly one obvious thread and you have no stored id. A session also resumes by **thread name**, but names can't be set from `codex exec` (only the interactive TUI), so in practice the UUID is the handle.
 - **Overrides (only if the user asks):** `exec resume` accepts `-m, --model` and `-c model_reasoning_effort=...`, so you can switch model or effort mid-thread. It has **no `-s, --sandbox`** — the sandbox is always inherited; if the user needs a different one, start a fresh thread instead.
-- `--all` disables cwd-filtering for name/`--last` lookups (resume-by-UUID is already cwd-independent). To **branch** a thread instead of continuing it — e.g. explore an alternative without polluting the original — use `codex exec fork <UUID> "<prompt>"`. It returns a *new* thread id that inherits the parent's context, so record it as a separate topic. It also inherits the parent's **sandbox** and takes no `-s/--sandbox` of its own — so forking a thread that was created writable (an image thread, say) carries write access forward with no way to downgrade; start a fresh thread instead if that matters. Note the top-level `codex fork` is the interactive picker, not this. See `references/flags.md`.
+- `--all` disables cwd-filtering for name/`--last` lookups (resume-by-UUID is already cwd-independent). To **branch** a thread instead of continuing it — e.g. explore an alternative without polluting the original — use `codex exec fork <UUID> "<prompt>"`. It returns a *new* thread id that inherits the parent's context, so record it as a separate topic. It does **not** inherit the parent's sandbox: it runs under the user's configured `sandbox_mode`, so a fork of a read-only thread can write files (verified on 0.179.0). `exec fork` has no `-s/--sandbox`, so set the sandbox with `-c sandbox_mode="read-only"` (or whatever the parent used). Note the top-level `codex fork` is the interactive picker, not this. See `references/flags.md`.
 
 ## Code review variant
 
@@ -149,7 +150,7 @@ This runs `codex review` (a top-level subcommand purpose-built for repo review).
 - `codex review --commit <sha>` — a single commit
 - add `--title "<text>"` to label the summary, or pass custom instructions as the prompt (`codex review "focus on error handling"`)
 
-**If you need to capture the review** to a file — or run it on a specific model — use the `exec` form instead. The two run the same review, but as of codex 0.165.0 the top-level `codex review` carries only the scoping flags, while `codex exec review` also takes `-m`, `-o`, `--json`, and `--skip-git-repo-check`:
+**If you need to capture the review** to a file — or run it on a specific model — use the `exec` form instead. The two run the same review, but as of codex 0.179.0 the top-level `codex review` carries only the scoping flags, while `codex exec review` also takes `-m`, `-o`, `--json`, and `--skip-git-repo-check`:
 
 ```bash
 codex exec review --uncommitted --skip-git-repo-check -o <ansfile> 2>/dev/null
@@ -189,7 +190,7 @@ Save edits to a new filename (`-v2`) rather than overwriting unless the user ask
 ### Notes
 - **Default to the built-in path** (no API key). Codex's own imagegen skill decides built-in vs. its CLI fallback — you don't manage that. The built-in model is `gpt-image-2`, and no API key is needed — the user's codex sign-in covers it. **Transparent backgrounds work** — since codex 0.158 the built-in image tool takes an explicit transparent-background option, so just ask for "a transparent background" in the prompt.
 - It's `codex exec` like everything else — output-handling and "treat it as a peer" rules still apply, and the image thread counts as a topic in your registry.
-- **Verified end-to-end** on 0.165.0: a plain `codex exec --sandbox workspace-write` request for an icon "on a fully transparent background", with no API key configured, wrote the PNG into the working directory **and** kept a copy at `$CODEX_HOME/generated_images/<session-uuid>/exec-<id>.png`. The file came back `8-bit/color RGBA` with fully transparent corners (on 0.153.4, images came back RGB with no alpha). Expect it to take ~1 minute; that's normal, not a hang.
+- **Verified end-to-end** on 0.165.0: a plain `codex exec --sandbox workspace-write` request for an icon "on a fully transparent background", with no API key configured, wrote the PNG into the working directory **and** kept a copy at `$CODEX_HOME/generated_images/<session-uuid>/exec-<id>.png`. The file came back `8-bit/color RGBA` with fully transparent corners (on 0.153.4, images came back RGB with no alpha). Re-checked on 0.179.0 with the same result (a 1254×1254 RGBA paper-plane icon, ~81% fully transparent pixels). Expect it to take ~1 minute; that's normal, not a hang.
 
 ## Output handling
 
@@ -220,7 +221,7 @@ Frame as a discussion, not a correction. Either AI could be wrong. Let the user 
 - **Non-zero exit** → stop. Surface stderr (re-run with `2>&1`). Ask the user before retrying. Never silently escalate sandbox/approval to "make it work."
 - **Auth errors** → have the user run `codex login` once, then retry. `codex doctor` diagnoses auth/config/runtime health if the cause is unclear.
 - **Unknown model** (`-m` rejected / *"not supported when using Codex with a ChatGPT account"*) → the CLI doesn't validate model names up front, so a typo, a retired id, or a model the user's plan doesn't carry fails at call time. **Drop `-m` and retry on the default** — that's the fix in almost every case. Only go hunting in `references/flags.md` if the user specifically needs that model.
-- **Unsupported reasoning effort** — two shapes: *"'<effort>' is not supported with the '<model>' model. Supported values are: …"*, or *"The following tools cannot be used with reasoning.effort 'minimal': web_search."* Effort levels are genuinely per-model (`gpt-6.1-sol` — the default — and `gpt-6-astra` reject `none`; every model rejects `minimal`), so the fix is the same either way: **drop `-c model_reasoning_effort` and retry on the model's own default**, and only consult `references/flags.md` if the user needs a specific level.
+- **Unsupported reasoning effort** — two shapes: *"'<effort>' is not supported with the '<model>' model. Supported values are: …"*, or *"The following tools cannot be used with reasoning.effort 'minimal': web_search."* Effort levels are genuinely per-model (the default `gpt-6.3-astra` and the other astra and newer sol models reject `none`; every model rejects `minimal`), so the fix is the same either way: **drop `-c model_reasoning_effort` and retry on the model's own default**, and only consult `references/flags.md` if the user needs a specific level.
 - **Git-repo-check error despite `--skip-git-repo-check`** → check the binary version and that the flag is on `exec`/`exec resume`, not on `review` (which rejects it).
 - **Empty output with exit 0** → re-run with `2>&1` to get diagnostics; codex may have refused or produced no message.
 - **A blocked write still exits 0.** A sandbox refusal is *not* a non-zero exit — codex returns 0, and the only machine-readable trace is on stderr (`patch rejected: writing is blocked by read-only sandbox`). So never infer "the edit landed" from the exit code: after any write task, confirm against the filesystem (`git status`, or stat the path) before reporting success. This is the failure mode most likely to make you tell the user something worked when it didn't.
@@ -229,7 +230,7 @@ Frame as a discussion, not a correction. Either AI could be wrong. Let the user 
 
 - ❌ Don't sell this as Claude doing the work — say "I'll ask codex" and show the actual command.
 - ❌ Don't reprint codex's full answer — it's already shown in the command output; synthesize, don't echo.
-- ❌ Don't pass `--sandbox danger-full-access` or `--dangerously-bypass-approvals-and-sandbox` without explicit user consent on this specific call.
+- ❌ Don't pass `--sandbox danger-full-access`, `--dangerously-bypass-approvals-and-sandbox`, or `--trust` without explicit user consent on this specific call. `--trust` saves trust for the project to the user's codex config, including MCP commands outside the sandbox, and it persists after the call, even with `--ephemeral`.
 - ❌ Don't pass `-s/--sandbox` on `resume` — there's no such flag; the sandbox is inherited. (Model and effort *can* be overridden on resume, but only do so if the user asks.)
 - ❌ Don't read, print, or pass credentials — no API keys, tokens, or codex's stored sign-in files. codex signs itself in; if it can't, the user runs `codex login`.
 - ❌ Don't loop calls to "fix" empty/failed output. One retry max, then stop and ask.
